@@ -6,7 +6,7 @@ import torch
 from PIL import Image
 
 from dpf import PRESETS, ROOT, filter_rgb, spatial_to_depth_filter
-from spatial import filter_circle
+from spatial import filter_sv
 
 
 # Measured with the archived CUDA implementation on this exact impulse fixture.
@@ -59,11 +59,18 @@ def main():
         print("Spatial-to-depth shuffle and neighbor blending: OK")
 
         diameter = torch.linspace(1, 109, 256, device=args.device).expand_as(impulse[:, :1])
-        spatial = filter_circle(impulse, diameter)
-        moments = torch.stack([spatial.sum(), spatial.square().sum(), spatial.max()])
-        expected = spatial.new_tensor([3.5186815, 0.0027109380, 0.0013027630])
-        torch.testing.assert_close(moments, expected, rtol=1e-4, atol=1e-8)
-    print("Spatial circle ramp: OK")
+        # Sum, squared L2 norm and peak of each archived SV response to the same ramp.
+        reference = {
+            "circle": (3.5186815, 0.0027109380, 0.0013027630),
+            "ring":   (3.3105240, 0.0018363921, 0.0011365453),
+            "side4":  (3.0412521, 0.0031747967, 0.0038118998),
+            "star4":  (2.4500828, 0.0022393516, 0.0024568278),
+        }
+        for name, expected in reference.items():
+            spatial = filter_sv(impulse, diameter, name)
+            moments = torch.stack([spatial.sum(), spatial.square().sum(), spatial.max()])
+            torch.testing.assert_close(moments, spatial.new_tensor(expected), rtol=1e-4, atol=1e-8)
+            print(f"Spatial {name} ramp: OK")
 
 
 if __name__ == "__main__":

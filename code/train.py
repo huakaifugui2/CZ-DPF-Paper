@@ -9,6 +9,7 @@ from PIL import Image
 
 from dpf import PRESETS, ROOT, resize
 from fit import build_lut, fit_grouped, fit_kernel
+from spatial import BOKEH_TABLES
 
 
 def aperture(name, width, device):
@@ -28,7 +29,7 @@ def main():
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--lr", type=float, default=0.05)
     parser.add_argument("--levels", type=int, default=2, help="Pyramid depth, or maximum depth for SV")
-    parser.add_argument("--sv-max-width", type=int, help="Fit a circle LUT at odd diameters up to this value")
+    parser.add_argument("--sv-max-width", type=int, help="Fit a bokeh LUT at odd diameters up to this value")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = parser.parse_args()
@@ -39,9 +40,9 @@ def main():
 
     if args.sv_max_width is not None:
         end = args.sv_max_width
-        if args.kernel != "circle" or end < 3 or end % 2 != 1:
-            parser.error("Use --kernel circle and an odd --sv-max-width of at least 3")
-        targets = {w: aperture("circle", w, args.device) for w in range(1, end+1, 2)}
+        if args.kernel not in BOKEH_TABLES or end < 3 or end % 2 != 1:
+            parser.error("Select circle, ring, side4 or star4 and an odd --sv-max-width of at least 3")
+        targets = {w: aperture(args.kernel, w, args.device) for w in range(1, end+1, 2)}
         result = build_lut(targets, args.levels, args.steps, args.lr)
         print("Fitted level boundaries:", result["starts"])
     elif args.kernel in ("i_font", "magatama"):

@@ -13,7 +13,7 @@ python -m pip install torch pillow
 python check.py
 ```
 
-The check compares seven fixed filters with dense targets on a 256 × 256 RGB impulse. It checks the PSNR against the archived implementation to within 0.01 dB, checks the shuffle and blending of an impulse, and tests the spatially varying circle on a diameter ramp. The paper reports scene metrics and GPU timings separately.
+The check compares seven fixed filters with dense targets on a 256 × 256 RGB impulse. It checks the PSNR against the archived implementation to within 0.01 dB, checks the shuffle and blending of an impulse, and checks all four spatially varying apertures on a diameter ramp. The paper reports scene metrics and GPU timings separately.
 
 | Preset | Dense target in the check |
 | --- | --- |
@@ -54,13 +54,22 @@ Use float32 RGB with shape `[1,3,H,W]`. Each dimension must be divisible by `2**
 ## Spatially varying inference and fitting
 
 ```python
-from spatial import filter_circle
+from spatial import filter_sv
 
 diameter = torch.linspace(1, 109, 384).expand(1, 1, 256, 384)
-varying = filter_circle(image, diameter)
+varying = filter_sv(image, diameter, "star4")
 ```
 
-The archived circle LUT uses identity for `1 ≤ d < 3`, one level for `3 ≤ d ≤ 15`, two for `15 < d ≤ 55`, and three for `55 < d ≤ 109`. At 15 and 55 it stores both neighboring fits so interpolation stays within a single topology. During upsampling, each pixel uses the resized diameter map to choose between the saved downsampling response and the deeper reconstruction.
+The archived implementation selects a separate LUT for each aperture. The diameter `d` is measured in working-grid pixels. When using the archived packed RGB convention, resize the full-resolution diameter map to the packed grid and halve its values before lookup.
+
+| Aperture and coefficients | Identity | 1 level | 2 levels | 3 levels |
+| --- | --- | --- | --- | --- |
+| [Circle](circle-lut.json) | 1 ≤ d < 3 | 3 ≤ d ≤ 15 | 15 < d ≤ 55 | 55 < d ≤ 109 |
+| [Ring](ring-lut.json) | 1 ≤ d < 3 | 3 ≤ d ≤ 15 | 15 < d ≤ 55 | 55 < d ≤ 109 |
+| [Side4](side4-lut.json) | 1 ≤ d < 3 | 3 ≤ d ≤ 19 | 19 < d ≤ 55 | 55 < d ≤ 109 |
+| [Star4](star4-lut.json) | 1 ≤ d < 3 | 3 ≤ d ≤ 25 | 25 < d ≤ 55 | 55 < d ≤ 109 |
+
+The thresholds come from `sv_bokeh_bloom.py::sv_bokeh_ours`; the coefficients come from its four `results/parameters/sv_*_ours.py` imports. At a crossover both fits are stored. For example, the Side4 entries `19` and `19.1` hold the one- and two-level fits at the same diameter of 19. The exact boundary uses the shallower fit. During upsampling each pixel selects between the saved downsampling response and the deeper reconstruction.
 
 To fit a new table, run the small circle example below. For each sampled odd diameter, the builder compares the optimized polyphase errors of adjacent depths. Following Algorithm 1, it assigns the first strict crossover to the current interval and advances the depth for larger diameters. The table records the fitted boundaries and parameters together.
 

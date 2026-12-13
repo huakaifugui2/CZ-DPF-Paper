@@ -1,4 +1,4 @@
-"""Layer-adaptive DPF for a per-pixel circle diameter (paper Sec. 4.5)."""
+"""Layer-adaptive DPF for a per-pixel aperture diameter (paper Sec. 4.5)."""
 import json
 
 import torch
@@ -6,8 +6,16 @@ import torch
 from dpf import ROOT, resize, sample_pass, symmetric_taps
 
 # Each crossover has two fitted entries, one for each neighboring layer count.
-CIRCLE = {"starts": [3, 15, 55], "max_width": 109, "include_start": True,
-          "entries": json.loads((ROOT / "circle-lut.json").read_text())}
+# Diameter thresholds in the working grid, from sv_bokeh_bloom.sv_bokeh_ours.
+BOKEH_TABLES = {}
+for name, middle in (("circle", 15), ("ring", 15), ("side4", 19), ("star4", 25)):
+    BOKEH_TABLES[name] = {
+        "starts": [3, middle, 55],
+        "max_width": 109,
+        "include_start": True,
+        "entries": json.loads((ROOT / f"{name}-lut.json").read_text()),
+    }
+CIRCLE = BOKEH_TABLES["circle"]
 
 
 def coefficients(diameter, level, down, table):
@@ -46,7 +54,9 @@ def filter_circle(image, diameter):
 
 
 def filter_sv(image, diameter, table):
-    """Filter a float32 [1,C,H,W] image using a diameter map and fitted LUT."""
+    """Filter float32 [1,C,H,W] using a named bokeh preset or a fitted LUT."""
+    if isinstance(table, str):
+        table = BOKEH_TABLES[table]
     if image.ndim != 4 or image.shape[0] != 1 or image.dtype != torch.float32:
         raise ValueError("Expected float32 [1,C,H,W]")
     h, w = image.shape[-2:]

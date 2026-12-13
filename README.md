@@ -6,7 +6,7 @@ DPF approximates a large image filter with a sequence of learned sparse filters 
 
 ## Code
 
-[Browse the implementation and training guide](code/). To check the seven reference kernels, run these commands inside the extracted `code` directory:
+[Browse the implementation and training guide](code/). To check the seven fixed kernels and four spatially varying aperture presets, run these commands inside the extracted `code` directory:
 
 ```sh
 python -m pip install torch pillow
@@ -17,7 +17,7 @@ python check.py
 
 | Item | Download |
 | --- | --- |
-| Standalone PyTorch code, kernel presets and checks | [ZIP · 40 KB](https://raw.githubusercontent.com/huakaifugui2/CZ-DPF-Paper/master/downloads/dpf-code.zip) |
+| Standalone PyTorch code, kernel presets and checks | [ZIP · 61 KB](https://raw.githubusercontent.com/huakaifugui2/CZ-DPF-Paper/master/downloads/dpf-code.zip) |
 | Paper | [Full-resolution PDF · 45.3 MB](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/DPF.Differentiable.Polyphase.Filtering.for.Large-Kernel.Approximation.pdf) · [Compact PDF · 3.3 MB](https://huakaifugui2.github.io/CZ-DPF-Paper/static/pdfs/dpf-paper-web.pdf) |
 | Supplementary material | [PDF · 3.6 MB](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/supplemental_material.pdf) |
 | Video | [MP4 · 249 MB](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/video.mp4) |
