@@ -21,6 +21,8 @@ The check compares seven fixed filters with dense targets on a 256 × 256 RGB im
 | `circle`, `ring`, `star4`, `side4` | 109 × 109 aperture masks |
 | `i_font`, `magatama` | 219 × 219 aperture masks |
 
+The [pretrained weight index](weights/) includes the full Gaussian and directional parameter tables and both archived fixed-bokeh fits. You can use a saved fit directly or train a new one below.
+
 ## Train and apply a filter
 
 ```sh
