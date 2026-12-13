@@ -1,0 +1,62 @@
+"""Run a synthetic impulse through each released kernel and its dense target."""
+import argparse
+import math
+
+import torch
+from PIL import Image
+
+from dpf import PRESETS, ROOT, filter_rgb
+from spatial import filter_circle
+
+
+# Measured with the archived CUDA implementation on this exact impulse fixture.
+REFERENCE_DB = dict(gaussian=51.94685, circle=28.59246, ring=29.15007, star4=33.31021,
+                    side4=38.80953, i_font=11.39091, magatama=22.59542)
+
+
+def dense_response(name, impulse):
+    if name == "gaussian":
+        grid = torch.arange(-30, 31, device=impulse.device)
+        mask = torch.exp(-(grid[:, None].square() + grid.square()) / (2 * 10**2))
+    else:
+        filename = name + ("_219" if name in ("i_font", "magatama") else "") + ".png"
+        with Image.open(ROOT / "kernels" / filename) as image:
+            pixels = bytearray(image.convert("RGB").getchannel("R").tobytes())
+            mask = torch.frombuffer(pixels, dtype=torch.uint8).to(impulse).reshape(image.height, image.width)
+    # The research dense filter uses conv2d (cross-correlation).
+    mask = mask.flip((0, 1)) / mask.sum()
+    h, w = mask.shape
+    y, x = impulse.shape[-2] // 2 - h // 2, impulse.shape[-1] // 2 - w // 2
+    result = torch.zeros_like(impulse)
+    result[..., y:y+h, x:x+w] = mask
+    return result
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    args = cli.parse_args()
+    if args.device == "cpu":
+        torch.set_num_threads(min(torch.get_num_threads(), 4))
+    impulse = torch.zeros((1, 3, 256, 256), device=args.device)
+    impulse[:, :, 128, 128] = 1
+    print("Kernel       target-peak PSNR (dB)")
+    with torch.no_grad():
+        for name in PRESETS:
+            result = filter_rgb(impulse, name)
+            target = dense_response(name, impulse)
+            mse = ((result - target) / target.max()).square().mean().item()
+            score = -10 * math.log10(mse)
+            print(f"{name:12} {score:8.3f}")
+            if not math.isclose(score, REFERENCE_DB[name], abs_tol=0.01):
+                raise ValueError(f"{name} differs from the archived impulse reference")
+        diameter = torch.linspace(1, 109, 256, device=args.device).expand_as(impulse[:, :1])
+        spatial = filter_circle(impulse, diameter)
+        moments = torch.stack([spatial.sum(), spatial.square().sum(), spatial.max()])
+        expected = spatial.new_tensor([3.5186815, 0.0027109380, 0.0013027630])
+        torch.testing.assert_close(moments, expected, rtol=1e-4, atol=1e-8)
+    print("Spatial circle ramp: OK")
+
+
+if __name__ == "__main__":
+    main()
