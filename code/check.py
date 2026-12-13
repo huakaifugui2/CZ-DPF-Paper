@@ -5,7 +5,7 @@ import math
 import torch
 from PIL import Image
 
-from dpf import PRESETS, ROOT, filter_rgb
+from dpf import PRESETS, ROOT, filter_rgb, spatial_to_depth_filter
 from spatial import filter_circle
 
 
@@ -50,6 +50,14 @@ def main():
             print(f"{name:12} {score:8.3f}")
             if not math.isclose(score, REFERENCE_DB[name], abs_tol=0.01):
                 raise ValueError(f"{name} differs from the archived impulse reference")
+        # An identity pyramid leaves the four phases intact. Only the 3x3 blend remains.
+        mixed = spatial_to_depth_filter(impulse, [])
+        expected_mix = torch.zeros_like(impulse)
+        blend = impulse.new_tensor([0.25, 0.5, 0.25])
+        expected_mix[:, :, 127:130, 127:130] = torch.outer(blend, blend)
+        torch.testing.assert_close(mixed, expected_mix)
+        print("Spatial-to-depth shuffle and neighbor blending: OK")
+
         diameter = torch.linspace(1, 109, 256, device=args.device).expand_as(impulse[:, :1])
         spatial = filter_circle(impulse, diameter)
         moments = torch.stack([spatial.sum(), spatial.square().sum(), spatial.max()])

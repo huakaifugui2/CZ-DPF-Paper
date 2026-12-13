@@ -1,20 +1,18 @@
-# DPF: Differentiable Polyphase Filtering for Large-Kernel Approximation - SIGGRAPH 2026
+# DPF: Differentiable Polyphase Filtering for Large-Kernel Approximation
 
-## Method
+DPF approximates a large image filter with a sequence of learned sparse filters at different resolutions. It fits the filters across all sampling phases and adapts the pyramid depth when the kernel size varies across an image. Published at SIGGRAPH 2026.
 
-[Download the standalone method ZIP](https://raw.githubusercontent.com/huakaifugui2/CZ-DPF-Paper/master/downloads/dpf-method.zip) or [browse the PyTorch implementation](method/). To verify the seven learned kernels and the spatially varying circle filter, run these commands inside the extracted `method` directory:
+[Project page, paper and video](https://huakaifugui2.github.io/CZ-DPF-Paper/)
+
+## Code
+
+[Download the standalone code ZIP](https://raw.githubusercontent.com/huakaifugui2/CZ-DPF-Paper/master/downloads/dpf-code.zip) · [Training and inference guide](code/)
+
+From the extracted `code` directory, install the dependencies and check the seven reference kernels:
 
 ```sh
 python -m pip install torch pillow
 python check.py
 ```
 
-## Project Page
-
-https://huakaifugui2.github.io/CZ-DPF-Paper/
-
-## Release Downloads
-
-- [Paper PDF](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/DPF.Differentiable.Polyphase.Filtering.for.Large-Kernel.Approximation.pdf)
-- [Supplemental Material](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/supplemental_material.pdf)
-- [Video](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/video.mp4)
+[Paper PDF](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/DPF.Differentiable.Polyphase.Filtering.for.Large-Kernel.Approximation.pdf) · [Supplement](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/supplemental_material.pdf) · [Video](https://github.com/huakaifugui2/CZ-DPF-Paper/releases/download/paper-v1/video.mp4)

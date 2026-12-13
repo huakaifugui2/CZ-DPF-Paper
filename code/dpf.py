@@ -51,6 +51,20 @@ def resize(image, size):
     return F.interpolate(image, size=size, mode="bilinear", align_corners=False)
 
 
+def spatial_to_depth_filter(image, passes):
+    """Sec. 4.3: filter four spatial phases per channel, then blend neighboring responses."""
+    if image.ndim != 4 or image.shape[0] != 1 or image.dtype != torch.float32:
+        raise ValueError("Expected float32 [1,C,H,W]")
+    multiple = 2 ** (1 + len(passes) // 2)
+    if any(n < multiple or n % multiple for n in image.shape[-2:]):
+        raise ValueError(f"Height and width must be positive multiples of {multiple}")
+    packed = F.pixel_unshuffle(image, 2)
+    restored = F.pixel_shuffle(pyramid(packed, passes), 2)
+    blend = image.new_tensor([0.25, 0.5, 0.25])
+    kernel = torch.outer(blend, blend).expand(image.shape[1], 1, 3, 3)
+    return F.conv2d(F.pad(restored, (1, 1, 1, 1), mode="replicate"), kernel, groups=image.shape[1])
+
+
 def pack_rgb(image):
     # Y is split into even and odd columns. U and V share one sample per 2x2 block.
     matrix = image.new_tensor([[1/3, 1/3, 1/3], [-1/3, -1/3, 2/3], [2/3, -1/3, -1/3]])
@@ -72,14 +86,17 @@ def unpack_rgb(samples, size):
 
 
 def preset_passes(name, image):
-    spec = PRESETS[name]
+    spec = PRESETS[name] if isinstance(name, str) else name
     if "passes" in spec:
         passes = []
         for raw in spec["passes"]:
             taps = image.new_tensor(raw)
             passes.append(torch.cat([taps[:, :2], taps[:, 2:] / taps[:, 2:].sum()], dim=1))
         return passes
-    factor, weights = (image.new_tensor(spec[key]) for key in ("factor", "weights"))
+    return grouped_passes(*(image.new_tensor(spec[key]) for key in ("factor", "weights")))
+
+
+def grouped_passes(factor, weights):
     levels = len(weights) // 2
     down = [symmetric_taps(factor[i], weights[i]) for i in range(levels)]
     up = [symmetric_taps(factor[levels + 2*i], weights[levels + i], factor[levels + 2*i + 1])
@@ -88,7 +105,7 @@ def preset_passes(name, image):
 
 
 def filter_rgb(image, kernel="gaussian"):
-    """Apply one learned preset to a float32 [1, 3, H, W] RGB tensor."""
+    """Apply a preset name or a fitted parameter dictionary to float32 [1,3,H,W]."""
     if image.ndim != 4 or image.shape[:2] != (1, 3) or image.dtype != torch.float32:
         raise ValueError("Expected float32 RGB of shape [1, 3, H, W]")
     passes = preset_passes(kernel, image)

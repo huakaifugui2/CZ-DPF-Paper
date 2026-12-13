@@ -1,0 +1,78 @@
+# Differentiable Polyphase Filtering
+
+DPF learns sparse filters on a pyramid of image resolutions. Supervision over every sampling phase fits the dense target kernel, while a diameter map selects the filtering depth for spatially varying blur.
+
+[Project page and paper](https://huakaifugui2.github.io/CZ-DPF-Paper/)
+
+## Run the reference kernels
+
+Use Python 3.10+ and run these commands from `code/`. Add `--device cuda` to the check or training commands to use a GPU.
+
+```sh
+python -m pip install torch pillow
+python check.py
+```
+
+The check compares seven fixed filters with dense targets on a 256 × 256 RGB impulse. It checks the PSNR against the archived implementation to within 0.01 dB, checks the shuffle and blending of an impulse, and tests the spatially varying circle on a diameter ramp. The paper reports scene metrics and GPU timings separately.
+
+| Preset | Dense target in the check |
+| --- | --- |
+| `gaussian` | Gaussian with σ = 10 pixels, truncated at 3σ |
+| `circle`, `ring`, `star4`, `side4` | 109 × 109 aperture masks |
+| `i_font`, `magatama` | 219 × 219 aperture masks |
+
+## Train and apply a filter
+
+```sh
+python train.py --kernel gaussian --steps 200 --output gaussian.json
+```
+
+```python
+import json
+from pathlib import Path
+import torch
+from dpf import filter_rgb
+
+image = torch.rand(1, 3, 256, 384)
+trained = json.loads(Path("gaussian.json").read_text())
+blurred = filter_rgb(image, trained)
+ring = filter_rgb(image, "ring")
+```
+
+Use float32 RGB with shape `[1,3,H,W]`. Each dimension must be divisible by `2**(L+1)` for a packed filter with `L` levels. All shipped fixed presets accept multiples of eight. The presets preserve the archived coefficients. The training command starts a fresh fit, and its result depends on the initialization, learning rate and step count.
+
+## How the paper maps to code
+
+| Section | Implementation |
+| --- | --- |
+| §4.2 · Polyphase training | [fit.py](fit.py) places impulses at all `(2**L)²` phases and minimizes the error against shifted target responses with Adam. Symmetric kernels learn shared group dilations and weights. The letter and magatama learn independent taps. Targets live at the working resolution of the pyramid. |
+| §4.2 · Inference | [pyramid](dpf.py) applies `L` bilinear sparse downsampling passes and `L` upsampling passes with the fitted offsets and weights. |
+| §4.3 · Spatial-to-depth | [spatial_to_depth_filter](dpf.py) packs each 2 × 2 neighborhood into four channels per input channel, filters at half resolution, shuffles back and blends neighbors with separable weights `[¼, ½, ¼]`. |
+| §4.4 · Intensity-decoupled sampling | [filter_rgb](dpf.py) packs the even and odd columns of intensity and two downsampled chroma planes into four channels. The archived implementation orders chroma as `B−Y, R−Y`; unpacking uses the matching inverse. |
+| §4.5 · Layer-adaptive filtering | [build_lut](fit.py) fits neighboring depths and assigns diameter intervals. [filter_sv](spatial.py) interpolates taps within each interval and selects the shallow or deep response at each pixel. |
+
+## Spatially varying inference and fitting
+
+```python
+from spatial import filter_circle
+
+diameter = torch.linspace(1, 109, 384).expand(1, 1, 256, 384)
+varying = filter_circle(image, diameter)
+```
+
+The archived circle LUT uses identity for `1 ≤ d < 3`, one level for `3 ≤ d ≤ 15`, two for `15 < d ≤ 55`, and three for `55 < d ≤ 109`. At 15 and 55 it stores both neighboring fits so interpolation stays within a single topology. During upsampling, each pixel uses the resized diameter map to choose between the saved downsampling response and the deeper reconstruction.
+
+To fit a new table, run the small circle example below. For each sampled odd diameter, the builder compares the optimized polyphase errors of adjacent depths. Following Algorithm 1, it assigns the first strict crossover to the current interval and advances the depth for larger diameters. The table records the fitted boundaries and parameters together.
+
+```sh
+python train.py --kernel circle --sv-max-width 15 --levels 2 --steps 80 --output circle.json
+```
+
+```python
+from spatial import filter_sv
+
+table = json.loads(Path("circle.json").read_text())
+result = filter_sv(image, diameter.clamp(max=15), table)
+```
+
+[Supplementary algorithm](https://huakaifugui2.github.io/CZ-DPF-Paper/static/pdfs/supplemental_material.pdf) · [MIT license](LICENSE) · [Citation](https://huakaifugui2.github.io/CZ-DPF-Paper/#bibtex)
