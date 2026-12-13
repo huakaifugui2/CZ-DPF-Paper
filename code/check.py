@@ -6,6 +6,7 @@ import torch
 from PIL import Image
 
 from dpf import PRESETS, ROOT, filter_rgb, spatial_to_depth_filter
+from infer import filter_sigma
 from spatial import filter_sv
 
 
@@ -71,6 +72,21 @@ def main():
             moments = torch.stack([spatial.sum(), spatial.square().sum(), spatial.max()])
             torch.testing.assert_close(moments, spatial.new_tensor(expected), rtol=1e-4, atol=1e-8)
             print(f"Spatial {name} ramp: OK")
+
+        # Off-center color impulses distinguish radial from tangential sampling.
+        rgb = impulse.new_zeros((1, 3, 64, 96))
+        rgb[0, 0, 25, 65] = rgb[0, 1, 43, 33] = rgb[0, 2, 14, 76] = 1
+        sigma_cases = {
+            "gaussian":   (60, (2.60564518, 0.0005981350, 0.0005814015)),
+            "rotational": (30, (2.29824018, 0.0025315774, 0.0047888560)),
+            "radial":     (30, (3.13569117, 0.0038924711, 0.0041667726)),
+        }
+        for name, (maximum, expected) in sigma_cases.items():
+            sigma = torch.linspace(0, maximum, 96).expand_as(rgb[:, :1]).to(rgb)
+            result = filter_sigma(rgb, sigma, name)
+            moments = torch.stack([result.sum(), result.square().sum(), result.max()])
+            torch.testing.assert_close(moments, rgb.new_tensor(expected), rtol=1e-4, atol=1e-8)
+            print(f"Spatial {name} sigma ramp: OK")
 
 
 if __name__ == "__main__":

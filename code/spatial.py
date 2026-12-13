@@ -18,19 +18,32 @@ for name, middle in (("circle", 15), ("ring", 15), ("side4", 19), ("star4", 25))
 CIRCLE = BOKEH_TABLES["circle"]
 
 
+def _interpolate(index, left, right):
+    lo, hi = index.floor().long(), index.ceil().long()
+    a = index.new_tensor(left)[lo]
+    b = index.new_tensor(right)[hi]
+    fraction = (index - lo).unsqueeze(-1)
+    # At an exact crossover use the shallower fit, except at this level's own start.
+    values = torch.where((lo == hi).unsqueeze(-1), b, a * (1 - fraction) + b * fraction)
+    return values
+
+
+def _grouped_row(entry, level, down):
+    factors, weights = entry["factor"], entry["weights"]
+    depth = len(weights) // 2
+    if down:
+        return [factors[level], weights[level]]
+    i = depth - level - 1
+    return [factors[depth + 2*i], weights[depth + i], factors[depth + 2*i + 1]]
+
+
 def coefficients(diameter, level, down, table):
     """Interpolate adjacent odd diameters within the current depth regime."""
     starts = table["starts"]
     start = starts[level]
 
     def row(key):
-        entry = table["entries"][key]
-        factors, weights = entry["factor"], entry["weights"]
-        depth = len(weights) // 2
-        if down:
-            return [factors[level], weights[level]]
-        i = depth - level - 1
-        return [factors[depth + 2*i], weights[depth + i], factors[depth + 2*i + 1]]
+        return _grouped_row(table["entries"][key], level, down)
 
     left, right = [], []
     for width in range(start, table["max_width"] + 1, 2):
@@ -39,13 +52,7 @@ def coefficients(diameter, level, down, table):
         left.append(row(deeper))
         right.append(row(deeper if width == start else usual))
     index = ((diameter.clamp_min(start) - start) / 2)
-    lo, hi = index.floor().long(), index.ceil().long()
-    a = diameter.new_tensor(left)[lo]
-    b = diameter.new_tensor(right)[hi]
-    fraction = (index - lo).unsqueeze(-1)
-    # At an exact crossover use the shallower fit, except at this level's own start.
-    values = torch.where((lo == hi).unsqueeze(-1), b, a * (1 - fraction) + b * fraction)
-    return values.unbind(dim=-1)
+    return _interpolate(index, left, right).unbind(dim=-1)
 
 
 def filter_circle(image, diameter):
@@ -57,21 +64,34 @@ def filter_sv(image, diameter, table):
     """Filter float32 [1,C,H,W] using a named bokeh preset or a fitted LUT."""
     if isinstance(table, str):
         table = BOKEH_TABLES[table]
+    diameter = _parameter_map(image, diameter, 1, table["max_width"])
+
+    def taps_at(width, level, down):
+        return symmetric_taps(*coefficients(width, level, down, table))
+
+    return _adaptive_filter(image, diameter, table["starts"], table["include_start"], taps_at)
+
+
+def _parameter_map(image, values, low, high):
     if image.ndim != 4 or image.shape[0] != 1 or image.dtype != torch.float32:
         raise ValueError("Expected float32 [1,C,H,W]")
     h, w = image.shape[-2:]
-    starts = table["starts"]
-    if min(h, w) < 1 or diameter.shape != (1, 1, h, w):
-        raise ValueError("Expected a matching diameter map of shape [1,1,H,W]")
-    diameter = diameter.to(image)
-    if not ((diameter >= 1) & (diameter <= table["max_width"])).all():
-        raise ValueError("Diameter outside the fitted LUT range")
+    if min(h, w) < 1 or values.shape != (1, 1, h, w):
+        raise ValueError("Expected a matching parameter map of shape [1,1,H,W]")
+    values = values.to(image)
+    if not ((values >= low) & (values <= high)).all():
+        raise ValueError(f"Map values must lie in [{low},{high}]")
+    return values
+
+
+def _adaptive_filter(image, size_map, starts, include_start, taps_at):
+    h, w = image.shape[-2:]
     if not starts:
         return image
-    active = diameter >= starts[0] if table["include_start"] else diameter > starts[0]
+    active = size_map >= starts[0] if include_start else size_map > starts[0]
     if not active.any():
         return image
-    max_width = diameter.max().item()
+    max_width = size_map.max().item()
     depth = 1 + sum(max_width > boundary for boundary in starts[1:])
     if h % (2**depth) or w % (2**depth):
         raise ValueError(f"Height and width must be divisible by {2**depth}")
@@ -79,14 +99,14 @@ def filter_sv(image, diameter, table):
     levels = []
     for level in range(depth):
         h, w = h // 2, w // 2
-        width = resize(diameter, (h, w))[0, 0]
-        taps = symmetric_taps(*coefficients(width, level, down=True, table=table))
+        width = resize(size_map, (h, w))[0, 0]
+        taps = taps_at(width, level, down=True)
         samples = sample_pass(samples, taps, down=True)
         levels.append(samples)
     for level in reversed(range(depth)):
         h, w = h * 2, w * 2
-        width = resize(diameter, (h, w))[0, 0]
-        taps = symmetric_taps(*coefficients(width, level, down=False, table=table))
+        width = resize(size_map, (h, w))[0, 0]
+        taps = taps_at(width, level, down=False)
         if level + 1 < depth:
             both = sample_pass(torch.cat([samples, levels[level]], 1), taps, down=False)
             deep, shallow = both.chunk(2, 1)
